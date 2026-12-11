@@ -222,7 +222,9 @@ function addRow(list, key, placeholder, extra) {
 // ---------- แท็บ: ทริป ----------
 function vTrip() {
   const t = S.trip, b = num(t.budget), sp = spent(), f = ui.tripForm;
-  let h = '<div class="card"><h3>' + esc(t.name) + '<button class="btn sec sm" onclick="openTripForm(\'edit\')">แก้ไข</button></h3>';
+  let h = ui.closedSummary ? '<div class="card" style="border:2px solid var(--green)"><h3>🏁 สรุปทริปที่ปิด<button class="btn ghost sm" onclick="ui.closedSummary=null;render()">ปิด</button></h3>' +
+    '<div style="white-space:pre-wrap;font-size:14px">' + esc(ui.closedSummary.text) + '</div></div>' : '';
+  h += '<div class="card"><h3>' + esc(t.name) + '<button class="btn sec sm" onclick="openTripForm(\'edit\')">แก้ไข</button></h3>';
   h += '<div class="muted">' + (t.start_date ? '📅 ' + esc(t.start_date) + (t.end_date ? ' → ' + esc(t.end_date) : '') : 'ยังไม่ได้ตั้งวันที่') + '</div>';
   if (b) {
     const over = sp > b;
@@ -231,6 +233,7 @@ function vTrip() {
       '<b style="color:' + (over ? 'var(--red)' : 'var(--green)') + '">' + (over ? 'เกิน ' + fmt(sp - b) : 'เหลือ ' + fmt(b - sp)) + '</b></div>';
   } else h += '<div class="muted" style="margin-top:6px">ใช้ไป ' + fmt(sp) + ' บาท · ยังไม่ได้ตั้งงบ</div>';
   h += '</div>';
+  h += '<button class="btn sec full" style="margin:-4px 0 12px" onclick="closeTrip()">🏁 ปิดทริปนี้ + สรุปทั้งหมด</button>';
   h += planCard(t);
   h += '<div class="card"><details' + (ui.planOpen ? ' open' : '') + ' ontoggle="ui.planOpen=this.open"><summary>🧭 วางแผนทริปใหม่ด้วย AI</summary>' +
     '<div class="muted" style="margin:6px 0">บอกที่ที่จะไป (ใส่วันที่และจำนวนคนได้) ระบบจะคำนวณระยะทาง น้ำมัน อากาศ งบ แล้วสร้างเป็นทริปใหม่ให้ · ในแชทพิมพ์ "เริ่ม" ก็ได้</div>' +
@@ -254,11 +257,14 @@ function vTrip() {
 
   h += '<div class="card"><h3>ทริปทั้งหมด<button class="btn sm" onclick="openTripForm(\'new\')">+ ทริปใหม่</button></h3><ul class="list">' +
     S.trips.slice().reverse().map(x => {
-      const on = x.trip_id === t.trip_id;
-      return '<li><span class="txt">' + (on ? '<span class="pill">กำลังใช้</span> ' : '') + esc(x.name) +
-        '<br><span class="muted">' + esc(String(x.start_date || '').slice(0, 10)) + '</span></span>' +
-        (on ? '' : '<button class="btn sec sm" onclick="activateTrip(\'' + x.trip_id + '\')">เลือก</button>') +
-        '<button class="x" onclick="deleteTrip(\'' + x.trip_id + '\')">🗑️</button></li>';
+      const on = x.trip_id === t.trip_id, closed = !!x.closed_at;
+      let sum = null; try { sum = x.summary_json ? JSON.parse(x.summary_json) : null; } catch (e) {}
+      return '<li style="flex-wrap:wrap"><span class="txt">' + (on ? '<span class="pill">กำลังใช้</span> ' : '') +
+        (closed ? '<span class="pill" style="background:#eee;color:#666">🏁 ปิดแล้ว</span> ' : '') + esc(x.name) +
+        '<br><span class="muted">' + esc(String(x.start_date || '').slice(0, 10)) + (sum ? ' · ใช้ไป ' + fmt(sum.total, 0) + ' บาท' : '') + '</span></span>' +
+        (on ? '' : '<button class="btn sec sm" onclick="activateTrip(\'' + x.trip_id + '\')">' + (closed ? 'เปิดใหม่' : 'เลือก') + '</button>') +
+        '<button class="x" onclick="deleteTrip(\'' + x.trip_id + '\')">🗑️</button>' +
+        (sum ? '<details style="width:100%;margin-top:4px"><summary class="muted">ดูสรุปทริป</summary><div style="white-space:pre-wrap;font-size:13px;margin-top:6px">' + esc(sum.text) + '</div></details>' : '') + '</li>';
     }).join('') + '</ul></div>';
   return h;
 }
@@ -305,6 +311,11 @@ function saveTrip() {
   if (ui.tripForm === 'edit') p.trip_id = S.trip.trip_id; else p.keep_checks = $('#tfKeep').checked;
   ui.tripForm = null;
   api('trip.save', p).then(() => toast('บันทึกทริปแล้ว')).catch(() => {});
+}
+function closeTrip() {
+  if (!confirm('ปิดทริป "' + S.trip.name + '"?\nระบบจะสรุปค่าใช้จ่ายทั้งหมด และล้างติ๊กขนของ/เตรียมไว้สำหรับทริปหน้า (เปิดกลับได้)')) return;
+  toast('กำลังสรุปทริป…');
+  api('trip.close', {}).then(d => { ui.closedSummary = d.closed; render(); window.scrollTo(0, 0); toast('🏁 ปิดทริปแล้ว'); }).catch(() => {});
 }
 function activateTrip(id) { api('trip.activate', { trip_id: id }).then(() => toast('สลับทริปแล้ว')).catch(() => {}); }
 function deleteTrip(id) {
