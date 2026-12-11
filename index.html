@@ -231,6 +231,11 @@ function vTrip() {
       '<b style="color:' + (over ? 'var(--red)' : 'var(--green)') + '">' + (over ? 'เกิน ' + fmt(sp - b) : 'เหลือ ' + fmt(b - sp)) + '</b></div>';
   } else h += '<div class="muted" style="margin-top:6px">ใช้ไป ' + fmt(sp) + ' บาท · ยังไม่ได้ตั้งงบ</div>';
   h += '</div>';
+  h += planCard(t);
+  h += '<div class="card"><details' + (ui.planOpen ? ' open' : '') + ' ontoggle="ui.planOpen=this.open"><summary>🧭 วางแผนทริปใหม่ด้วย AI</summary>' +
+    '<div class="muted" style="margin:6px 0">บอกที่ที่จะไป (ใส่วันที่และจำนวนคนได้) ระบบจะคำนวณระยะทาง น้ำมัน อากาศ งบ แล้วสร้างเป็นทริปใหม่ให้ · ในแชทพิมพ์ "เริ่ม" ก็ได้</div>' +
+    '<input data-keep="planText" placeholder="เช่น เขาใหญ่ 20-22 ธ.ค. 4 คน">' +
+    '<button class="btn full" id="planBtn" style="margin-top:8px" onclick="makePlan()">📍 วางแผนจากตำแหน่งปัจจุบัน</button></details></div>';
 
   if (f) {
     const src = f === 'edit' ? t : { name: '', start_date: '', end_date: '', budget: '' };
@@ -256,6 +261,43 @@ function vTrip() {
         '<button class="x" onclick="deleteTrip(\'' + x.trip_id + '\')">🗑️</button></li>';
     }).join('') + '</ul></div>';
   return h;
+}
+function planOf(t) { try { return t.plan_json ? JSON.parse(t.plan_json) : null; } catch (e) { return null; } }
+function dur(min) { min = Math.round(num(min)); const h = Math.floor(min / 60), m = min % 60; return (h ? h + ' ชม. ' : '') + (m || !h ? m + ' นาที' : ''); }
+function planCard(t) {
+  const p = planOf(t); if (!p) return '';
+  const nav = 'https://www.google.com/maps/dir/?api=1&origin=' + p.origin_lat + ',' + p.origin_lng + '&destination=' + p.dest_lat + ',' + p.dest_lng + '&travelmode=driving';
+  let h = '<div class="card"><h3>🧭 แผนการเดินทาง' + (p.ai ? ' <span class="pill">AI</span>' : '') + '</h3>' +
+    '<div><b>' + esc(p.destination) + '</b></div><div class="muted">' + esc(p.dest_address) + '</div>' +
+    (p.summary ? '<div style="margin-top:6px">' + esc(p.summary) + '</div>' : '') +
+    '<div class="stat" style="margin-top:10px"><div><b>' + fmt(Math.round(p.distance_km), 0) + '</b><span>กม. เที่ยวเดียว' + (p.route_estimated ? ' (ประมาณ)' : '') + '</span></div>' +
+    '<div><b>' + dur(p.duration_min) + '</b><span>เวลาขับ</span></div>' +
+    '<div><b>' + fmt(p.fuel.liters, 1) + '</b><span>ลิตร ไป-กลับ' + (p.fuel.kmpl_assumed ? ' (สมมติ ' + p.fuel.kmpl + ' กม./ล.)' : '') + '</span></div>' +
+    (p.fuel.cost ? '<div><b>' + fmt(p.fuel.cost, 0) + '</b><span>บาท ค่าน้ำมัน</span></div>' : '') + '</div>';
+  if (p.weather) h += '<div style="margin-top:10px">🌡️ ' + esc(p.weather.from) + (p.weather.to !== p.weather.from ? ' → ' + esc(p.weather.to) : '') + ': <b>' + p.weather.tmin + '–' + p.weather.tmax + '°C</b> · ฝน ' + p.weather.rain + '%</div>';
+  if (p.weather_note) h += '<div class="muted">' + esc(p.weather_note) + '</div>';
+  if (p.budget) h += '<h4>💰 งบประมาณการ ' + fmt(p.budget_total, 0) + ' บาท</h4><div class="muted">' +
+    [p.budget.fuel ? 'น้ำมัน ' + fmt(p.budget.fuel, 0) : 'ยังไม่รวมน้ำมัน', 'ที่พัก/ค่าเข้า ' + fmt(p.budget.camp, 0), 'อาหาร ' + fmt(p.budget.food, 0), 'อื่นๆ ' + fmt(p.budget.other, 0)].join(' · ') + '</div>';
+  if (p.depart_tip) h += '<div style="margin-top:8px">🕐 ' + esc(p.depart_tip) + '</div>';
+  if (p.tips && p.tips.length) h += '<h4>💡 ข้อควรรู้</h4><ul style="margin:0;padding-left:20px">' + p.tips.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>';
+  if (p.nearby && p.nearby.length) h += '<div class="muted" style="margin-top:8px">🏕️ ลานในระบบใกล้ปลายทาง: ' + p.nearby.map(n => esc(n.name) + ' (' + n.km + ' กม.)').join(', ') + '</div>';
+  if (!p.ai) h += '<div class="muted" style="margin-top:8px">ยังไม่มีคำแนะนำจาก AI สำหรับทริปนี้</div>';
+  h += '<button class="btn full" style="margin-top:12px" onclick="openUrl(\'' + nav + '\')">🧭 นำทางด้วย Google Maps</button></div>';
+  return h;
+}
+function openUrl(url) { if (liff.isInClient()) liff.openWindow({ url, external: true }); else window.open(url, '_blank'); }
+function makePlan() {
+  const el = document.querySelector('[data-keep=planText]'); const text = el.value.trim();
+  if (!text) return el.focus();
+  if (!navigator.geolocation) return toast('อุปกรณ์นี้หาตำแหน่งไม่ได้');
+  const b = $('#planBtn'); b.disabled = true; b.textContent = 'กำลังหาตำแหน่ง…';
+  navigator.geolocation.getCurrentPosition(g => {
+    b.textContent = 'กำลังวางแผน… (ประมาณ 10–20 วินาที)';
+    api('plan.create', { text, lat: g.coords.latitude, lng: g.coords.longitude })
+      .then(() => { el.value = ''; ui.planOpen = false; toast('🏕️ สร้างทริปใหม่แล้ว'); render(); window.scrollTo(0, 0); })
+      .catch(() => { const x = $('#planBtn'); if (x) { x.disabled = false; x.textContent = '📍 วางแผนจากตำแหน่งปัจจุบัน'; } });
+  }, err => { toast(err.code === 1 ? 'ไม่ได้รับอนุญาตให้ใช้ตำแหน่ง' : 'หาตำแหน่งไม่สำเร็จ'); b.disabled = false; b.textContent = '📍 วางแผนจากตำแหน่งปัจจุบัน'; },
+  { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
 }
 function openTripForm(mode) { ui.tripForm = mode; render(); const el = $('#tfName'); if (el) el.focus(); }
 function saveTrip() {
