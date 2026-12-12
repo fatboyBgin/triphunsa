@@ -284,7 +284,7 @@ function vTrip() {
         (x.mine === false ? '<span class="pill">👥 กลุ่มเพื่อน</span>' : '<button class="x" onclick="deleteTrip(\'' + x.trip_id + '\')">🗑️</button>') +
         (sum ? '<details style="width:100%;margin-top:4px"><summary class="muted">ดูสรุปทริป</summary><div style="white-space:pre-wrap;font-size:13px;margin-top:6px">' + esc(sum.text) + '</div></details>' : '') + '</li>';
     }).join('') + '</ul></div>';
-  return h;
+  return h + privacyCard();
 }
 function planOf(t) { try { return t.plan_json ? JSON.parse(t.plan_json) : null; } catch (e) { return null; } }
 function dur(min) { min = Math.round(num(min)); const h = Math.floor(min / 60), m = min % 60; return (h ? h + ' ชม. ' : '') + (m || !h ? m + ' นาที' : ''); }
@@ -600,6 +600,22 @@ function stopsCard() {
     '<button class="btn sm" onclick="liff.openWindow({url:gmapsDir(\'' + esc(String(s.name).replace(/'/g, '')) + '\',\'' + esc(s.place_id) + '\',' + num(s.lat) + ',' + num(s.lng) + '),external:true})">🧭</button>' +
     '<button class="x" onclick="delStop(\'' + s.stop_id + '\')">✕</button></li>').join('') + '</ul></div>';
   return h;
+}
+function privacyCard() {
+  return '<div class="card"><details><summary>🔐 ข้อมูลของฉัน / ความเป็นส่วนตัว</summary>' +
+    '<div class="muted" style="margin:8px 0">บอทเก็บทริป เช็คลิสต์ ค่าใช้จ่าย การเติมน้ำมัน ข้อมูลรถ จุดแวะ ชื่อที่แสดง และตำแหน่งจุดออกเดินทางที่คุณส่งมา ' +
+    'ไว้ใน Google Sheet ของผู้ดูแลบอท ใช้ภายในกลุ่มเพื่อนเท่านั้น · ข้อความวางแผน/สรุปทริปส่งให้ AI (Gemini) และการค้นหาร้านส่งเส้นทางให้ Google Maps · ' +
+    'ทริปที่ปิดเกิน 30 วัน รายละเอียดจะย้ายไปไฟล์เก็บถาวร (สรุปยังดูได้)</div>' +
+    '<button class="btn danger full" onclick="deleteMyData()">🗑️ ลบข้อมูลทั้งหมดของฉัน</button></details></div>';
+}
+async function deleteMyData() {
+  if (!confirm('ลบข้อมูลทั้งหมดของคุณ? ทริป ค่าใช้จ่าย เช็คลิสต์ น้ำมัน ข้อมูลรถ (รวมไฟล์เก็บถาวร)\nทริปกลุ่มที่คุณเป็นเจ้าของจะถูกลบสำหรับเพื่อนด้วย')) return;
+  if (!confirm('ยืนยันอีกครั้ง: ลบแล้วกู้คืนไม่ได้')) return;
+  try {
+    await post('user.delete', { confirm: 'DELETE' });
+    $('#main').innerHTML = '<div class="card center">🗑️ ลบข้อมูลทั้งหมดของคุณแล้ว<br><span class="muted">ถ้าเปิดแอปอีก ระบบจะเริ่มเก็บข้อมูลใหม่ตั้งแต่ต้น</span><br><br>' +
+      '<button class="btn" onclick="liff.closeWindow()">ปิด</button></div>';
+  } catch (e) { toast('⚠️ ' + (e.message || e)); }
 }
 function vCamps() {
   let h = '<div class="card"><h3>🏕️ ลานกางเต็นท์ที่บันทึกไว้</h3>' +
