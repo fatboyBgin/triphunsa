@@ -296,12 +296,18 @@ function planCard(t) {
     (p.summary ? '<div style="margin-top:6px">' + esc(p.summary) + '</div>' : '') +
     '<div class="stat" style="margin-top:10px"><div><b>' + fmt(Math.round(p.distance_km), 0) + '</b><span>กม. เที่ยวเดียว' + (p.route_estimated ? ' (ประมาณ)' : '') + '</span></div>' +
     '<div><b>' + dur(p.duration_min) + '</b><span>เวลาขับ</span></div>' +
-    '<div><b>' + fmt(p.fuel.liters, 1) + '</b><span>ลิตร ไป-กลับ' + (p.fuel.kmpl_assumed ? ' (สมมติ ' + p.fuel.kmpl + ' กม./ล.)' : '') + '</span></div>' +
-    (p.fuel.cost ? '<div><b>' + fmt(p.fuel.cost, 0) + '</b><span>บาท ค่าน้ำมัน</span></div>' : '') + '</div>';
+    '<div><b>' + fmt(p.fuel.liters, 1) + '</b><span>' + (p.fuel.ev ? 'kWh' : 'ลิตร') + ' ไป-กลับ' + (p.fuel.kmpl_assumed ? ' (สมมติ ' + p.fuel.kmpl + (p.fuel.ev ? ' กม./kWh)' : ' กม./ล.)') : '') + '</span></div>' +
+    (p.fuel.cost ? '<div><b>' + fmt(p.fuel.cost, 0) + '</b><span>บาท ' + (p.fuel.ev ? 'ค่าไฟ' : 'ค่าน้ำมัน') + '</span></div>' : '') + '</div>';
+  const c = p.fuel.ev && p.fuel.charge;
+  if (p.fuel.ev) h += '<div style="margin-top:8px;background:' + (c && c.stops ? '#fff3e0' : 'var(--green-l)') + ';padding:8px;border-radius:8px;font-size:14px">' +
+    (!c ? '⚡ ใส่ความจุแบตในแท็บน้ำมัน > ข้อมูลรถ แล้วจะบอกได้ว่าต้องแวะชาร์จกี่ครั้ง'
+      : !c.stops ? '🔋 แบตพอไป-กลับ (วิ่งได้ ~' + fmt(c.range_km, 0) + ' กม. จาก 90% เหลือสำรอง 20%)'
+      : '🔌 ต้องแวะชาร์จ ~' + c.stops + ' ครั้ง' + (c.before_arrive ? ' (ก่อนถึงปลายทาง)' : ' (ชาร์จแถวปลายทางหรือขากลับได้)') + '<br><span class="muted">ชาร์จเร็ว ~' + fmt(c.kwh, 1) + ' kWh ≈ ' + fmt(c.cost, 0) + ' บาท (' + p.fuel.dc_price + ' บ./kWh)</span>' +
+        '<br><button class="btn sec sm" style="margin-top:6px" onclick="stopCat=\'ev\';setTab(\'near\')">🔌 หาสถานีชาร์จทางผ่าน</button>') + '</div>';
   if (p.weather) h += '<div style="margin-top:10px">🌡️ ' + esc(p.weather.from) + (p.weather.to !== p.weather.from ? ' → ' + esc(p.weather.to) : '') + ': <b>' + p.weather.tmin + '–' + p.weather.tmax + '°C</b> · ฝน ' + p.weather.rain + '%</div>';
   if (p.weather_note) h += '<div class="muted">' + esc(p.weather_note) + '</div>';
   if (p.budget) h += '<h4>💰 งบประมาณการ ' + fmt(p.budget_total, 0) + ' บาท</h4><div class="muted">' +
-    [p.budget.fuel ? 'น้ำมัน ' + fmt(p.budget.fuel, 0) : 'ยังไม่รวมน้ำมัน', 'ที่พัก/ค่าเข้า ' + fmt(p.budget.camp, 0), 'อาหาร ' + fmt(p.budget.food, 0), 'อื่นๆ ' + fmt(p.budget.other, 0)].join(' · ') + '</div>';
+    [p.budget.fuel ? (p.fuel.ev ? 'ค่าไฟ ' : 'น้ำมัน ') + fmt(p.budget.fuel, 0) : 'ยังไม่รวมน้ำมัน', 'ที่พัก/ค่าเข้า ' + fmt(p.budget.camp, 0), 'อาหาร ' + fmt(p.budget.food, 0), 'อื่นๆ ' + fmt(p.budget.other, 0)].join(' · ') + '</div>';
   if (p.depart_tip) h += '<div style="margin-top:8px">🕐 ' + esc(p.depart_tip) + '</div>';
   if (p.tips && p.tips.length) h += '<h4>💡 ข้อควรรู้</h4><ul style="margin:0;padding-left:20px">' + p.tips.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>';
   if (p.nearby && p.nearby.length) h += '<div class="muted" style="margin-top:8px">🏕️ ลานในระบบใกล้ปลายทาง: ' + p.nearby.map(n => esc(n.name) + ' (' + n.km + ' กม.)').join(', ') + '</div>';
@@ -325,7 +331,7 @@ function groupCard(t) {
   h += '<div class="row"><span class="grow">⏰ นัดถึงปลายทาง <b>' + esc(g.meet_time) + ' น.</b></span>' +
     (g.owner ? '<input type="time" id="meetIn" value="' + esc(g.meet_time) + '" style="width:110px"><button class="btn sec sm" onclick="saveMeet()">ตั้ง</button>' : '') + '</div>';
   h += '<ul class="list" style="margin-top:8px">' + g.members.map(m => '<li><span class="txt">🚗 <b>' + esc(m.name) + '</b>' + (m.owner ? ' 👑' : '') + (m.me ? ' <span class="pill">คุณ</span>' : '') +
-    '<br><span class="muted">' + (m.km ? fmt(m.km, 0) + ' กม. · ขับ ' + durTxt(m.min) + ' · ' + fmt(m.liters) + ' ล.' + (m.fuel_type ? ' ' + esc(m.fuel_type) : '') : '⏳ ยังไม่ส่งจุดออกเดินทาง') + '</span></span>' +
+    '<br><span class="muted">' + (m.km ? fmt(m.km, 0) + ' กม. · ขับ ' + durTxt(m.min) + ' · ' + fmt(m.liters) + (m.unit === 'kWh' ? ' kWh' : ' ล.') + (m.fuel_type ? ' ' + esc(m.fuel_type) : '') : '⏳ ยังไม่ส่งจุดออกเดินทาง') + '</span></span>' +
     (m.km ? '<span style="text-align:right"><b>ออก ' + esc(m.depart) + '</b><br><span class="muted">' + (m.cost ? fmt(m.cost, 0) + ' บ.' : '') + '</span></span>' : '') + '</li>').join('') + '</ul>';
   h += '<button class="btn ' + (me && me.km ? 'sec ' : '') + 'full" id="mOriginBtn" style="margin-top:8px" onclick="memberOrigin()">📍 ' + (me && me.km ? 'คำนวณเส้นทางของฉันใหม่' : 'คำนวณเส้นทางของรถฉัน') + '</button>';
   const s = g.settle;
@@ -334,7 +340,7 @@ function groupCard(t) {
       '<div class="muted">' + s.paid.map(p => esc(p.name) + ' จ่าย ' + fmt(p.amount, 0)).join(' · ') + '</div>' +
       (s.transfers.length ? s.transfers.map(x => '<div>🔁 ' + esc(x.from) + ' → ' + esc(x.to) + ' <b>' + fmt(x.amount, 0) + ' บ.</b></div>').join('') : '<div class="muted">✅ จ่ายเท่ากันแล้ว</div>') + '</div>';
   }
-  h += '<div class="muted" style="margin-top:8px">น้ำมันแต่ละคันจ่ายเอง · ค่าลาน/อาหาร/ของกลางที่ทุกคนบันทึก หารเท่ากัน</div>';
+  h += '<div class="muted" style="margin-top:8px">ค่าน้ำมัน/ค่าไฟแต่ละคันจ่ายเอง · ค่าลาน/อาหาร/ของกลางที่ทุกคนบันทึก หารเท่ากัน</div>';
   if (!g.owner) h += '<button class="btn ghost sm" style="margin-top:6px" onclick="leaveTrip()">ออกจากทริปนี้</button>';
   return h + '</div>';
 }
@@ -469,43 +475,60 @@ function delExpense(id) {
 }
 
 // ---------- แท็บ: น้ำมัน ----------
-function kmplNow() { return (S.fuel_stats && S.fuel_stats.kmpl) || num(S.vehicle && S.vehicle.kmpl) || 0; }
-function priceNow() { return (S.fuel_price && S.fuel_price.price) || (S.fuel_stats && S.fuel_stats.last_price) || 0; }
+const EV_TYPE = 'ไฟฟ้า (EV)';
+function isEv() { return !!(S.fuel_stats && S.fuel_stats.ev) || (S.vehicle && S.vehicle.fuel_type === EV_TYPE); }
+function evDef() { return S.ev_defaults || { kmpkwh: 5.5, home: 4.5, dc: 7.5 }; }
+function kmplNow() { return (S.fuel_stats && S.fuel_stats.kmpl) || num(S.vehicle && S.vehicle.kmpl) || (isEv() ? evDef().kmpkwh : 0); }
+function priceNow() {
+  if (isEv()) return num(S.vehicle && S.vehicle.home_price) || evDef().home;
+  return (S.fuel_price && S.fuel_price.price) || (S.fuel_stats && S.fuel_stats.last_price) || 0;
+}
+function qtyUnit() { return isEv() ? 'kWh' : 'ลิตร'; }
+function rateUnit() { return isEv() ? 'กม./kWh' : 'กม./ลิตร'; }
 function vFuel() {
   const st = S.fuel_stats || {}, v = S.vehicle || {};
-  let h = '<div class="card"><h3>⛽ อัตราสิ้นเปลือง</h3><div class="stat">' +
-    '<div><b>' + (st.kmpl ? st.kmpl.toFixed(1) : '–') + '</b><span>กม./ลิตร จริง' + (st.segments ? ' (' + st.segments + ' ช่วง)' : '') + '</span></div>' +
-    (S.fuel_price ? '<div><b>' + fmt(S.fuel_price.price) + '</b><span>บ./ล. วันนี้ · ' + esc(S.fuel_price.type) + '</span></div>' : '') +
-    '<div><b>' + (st.last_price ? fmt(st.last_price) : '–') + '</b><span>บาท/ลิตร เติมล่าสุด</span></div>' +
-    (v.kmpl ? '<div><b>' + fmt(v.kmpl, 1) + '</b><span>กม./ลิตร ที่ตั้งไว้</span></div>' : '') + '</div>' +
-    (st.kmpl ? '' : '<div class="muted" style="margin-top:8px">ค่าจริงจะคำนวณได้เมื่อเติมเต็มถังพร้อมเลขไมล์อย่างน้อย 2 ครั้ง</div>') + '</div>';
+  const ev = isEv(), qu = qtyUnit(), ru = rateUnit();
+  let h = '<div class="card"><h3>' + (ev ? '⚡ อัตราการใช้ไฟ' : '⛽ อัตราสิ้นเปลือง') + '</h3><div class="stat">' +
+    '<div><b>' + (st.kmpl ? st.kmpl.toFixed(1) : '–') + '</b><span>' + ru + ' จริง' + (st.segments ? ' (' + st.segments + ' ช่วง)' : '') + '</span></div>' +
+    (!ev && S.fuel_price ? '<div><b>' + fmt(S.fuel_price.price) + '</b><span>บ./ล. วันนี้ · ' + esc(S.fuel_price.type) + '</span></div>' : '') +
+    (ev ? '<div><b>' + fmt(priceNow()) + ' / ' + fmt(num(v.dc_price) || evDef().dc) + '</b><span>บ./kWh บ้าน / สถานีเร็ว</span></div>' : '') +
+    '<div><b>' + (st.last_price ? fmt(st.last_price) : '–') + '</b><span>บาท/' + qu + (ev ? ' ชาร์จล่าสุด' : ' เติมล่าสุด') + '</span></div>' +
+    (v.kmpl ? '<div><b>' + fmt(v.kmpl, 1) + '</b><span>' + ru + ' ที่ตั้งไว้</span></div>' : '') +
+    (ev && num(v.battery_kwh) ? '<div><b>' + fmt(v.battery_kwh, 1) + '</b><span>kWh ความจุแบต</span></div>' : '') + '</div>' +
+    (st.kmpl ? '' : '<div class="muted" style="margin-top:8px">' + (ev ? 'ค่าจริงจะคำนวณได้เมื่อชาร์จถึงระดับเดิม (ติ๊ก "ถึงระดับเดิม") พร้อมเลขไมล์อย่างน้อย 2 ครั้ง · หรือใส่ค่าจากหน้าจอรถในข้อมูลรถ'
+      : 'ค่าจริงจะคำนวณได้เมื่อเติมเต็มถังพร้อมเลขไมล์อย่างน้อย 2 ครั้ง') + '</div>') + '</div>';
 
-  h += '<div class="card"><h3>คำนวณค่าน้ำมัน</h3>' +
+  h += '<div class="card"><h3>' + (ev ? 'คำนวณค่าไฟ' : 'คำนวณค่าน้ำมัน') + '</h3>' +
     '<div class="row"><div class="grow"><label class="f">ระยะทาง (กม.)</label><input data-keep="calcKm" type="number" inputmode="decimal" oninput="calcFuel()"></div>' +
-    '<div class="grow"><label class="f">กม./ลิตร</label><input data-keep="calcKmpl" type="number" inputmode="decimal" value="' + (kmplNow() ? kmplNow().toFixed(1) : '') + '" oninput="calcFuel()"></div>' +
-    '<div class="grow"><label class="f">บาท/ลิตร</label><input data-keep="calcPrice" type="number" inputmode="decimal" value="' + (priceNow() ? priceNow().toFixed(2) : '') + '" oninput="calcFuel()"></div></div>' +
+    '<div class="grow"><label class="f">' + ru + '</label><input data-keep="calcKmpl" type="number" inputmode="decimal" value="' + (kmplNow() ? kmplNow().toFixed(1) : '') + '" oninput="calcFuel()"></div>' +
+    '<div class="grow"><label class="f">บาท/' + qu + '</label><input data-keep="calcPrice" type="number" inputmode="decimal" value="' + (priceNow() ? priceNow().toFixed(2) : '') + '" oninput="calcFuel()"></div></div>' +
     '<label class="row muted" style="margin-top:8px"><input type="checkbox" data-keep="calcRound" onchange="calcFuel()"> ไป-กลับ</label>' +
     '<div id="calcOut" style="margin-top:8px;font-weight:600"></div></div>';
 
-  h += '<div class="card"><h3>บันทึกการเติม</h3>' +
-    '<div class="row"><div class="grow"><label class="f">บาท</label><input data-keep="fAmt" type="number" inputmode="decimal"></div>' +
-    '<div class="grow"><label class="f">ลิตร</label><input data-keep="fLit" type="number" inputmode="decimal"></div>' +
+  h += '<div class="card"><h3>' + (ev ? 'บันทึกการชาร์จ' : 'บันทึกการเติม') + '</h3>' +
+    '<div class="row"><div class="grow"><label class="f">บาท</label><input data-keep="fAmt" type="number" inputmode="decimal"' + (ev ? ' placeholder="0 = ฟรี"' : '') + '></div>' +
+    '<div class="grow"><label class="f">' + qu + '</label><input data-keep="fLit" type="number" inputmode="decimal"></div>' +
     '<div class="grow"><label class="f">เลขไมล์</label><input data-keep="fOdo" type="number" inputmode="numeric" placeholder="ไม่บังคับ"></div></div>' +
-    '<div class="row" style="margin-top:10px"><label class="row grow muted"><input type="checkbox" data-keep="fFull" checked> เติมเต็มถัง</label>' +
+    '<div class="row" style="margin-top:10px"><label class="row grow muted"><input type="checkbox" data-keep="' + (ev ? 'fFullEv' : 'fFull') + '"' + (ev ? '' : ' checked') + '> ' + (ev ? 'ชาร์จถึงระดับเดิม (เช่น 80%)' : 'เติมเต็มถัง') + '</label>' +
     '<button class="btn" onclick="addFuel()">บันทึก</button></div>' +
-    '<div class="muted" style="margin-top:6px">ในแชทพิมพ์ "เติม 1200 38.5 125430" ก็ได้ · ยอดเงินจะลงค่าใช้จ่ายให้อัตโนมัติ</div></div>';
+    '<div class="muted" style="margin-top:6px">' + (ev ? 'ในแชทพิมพ์ "ชาร์จ 350 45" (บาท kWh) ก็ได้ · ชาร์จบ้านใส่ค่าไฟโดยประมาณได้' : 'ในแชทพิมพ์ "เติม 1200 38.5 125430" ก็ได้') + ' · ยอดเงินจะลงค่าใช้จ่ายให้อัตโนมัติ</div></div>';
 
   const logs = S.fuel_logs.slice().reverse();
-  h += '<div class="card"><h3>การเติมในทริปนี้ (' + logs.length + ')</h3>' + (logs.length ? '<ul class="list">' + logs.map(l =>
-    '<li><span class="txt">' + fmt(l.liters) + ' ลิตร · ' + fmt(num(l.amount) / num(l.liters)) + ' บ./ล.' +
-    '<br><span class="muted">' + esc(String(l.ts).replace('T', ' ').slice(5, 16)) + (num(l.odometer) ? ' · ไมล์ ' + fmt(l.odometer, 0) : '') + (isTrue(l.full_tank) ? ' · เต็มถัง' : ' · ไม่เต็ม') + '</span></span>' +
-    '<b class="amt">' + fmt(l.amount) + '</b><button class="x" onclick="delFuel(\'' + l.log_id + '\')">✕</button></li>').join('') + '</ul>' : '<div class="muted">ยังไม่มี</div>') + '</div>';
+  h += '<div class="card"><h3>' + (ev ? 'การชาร์จ/เติมในทริปนี้' : 'การเติมในทริปนี้') + ' (' + logs.length + ')</h3>' + (logs.length ? '<ul class="list">' + logs.map(l => {
+    const k = String(l.unit || '').toLowerCase() === 'kwh';
+    return '<li><span class="txt">' + (k ? '⚡ ' : '') + fmt(l.liters) + (k ? ' kWh' : ' ลิตร') + (num(l.amount) ? ' · ' + fmt(num(l.amount) / num(l.liters)) + (k ? ' บ./kWh' : ' บ./ล.') : ' · ฟรี') +
+    '<br><span class="muted">' + esc(String(l.ts).replace('T', ' ').slice(5, 16)) + (num(l.odometer) ? ' · ไมล์ ' + fmt(l.odometer, 0) : '') + (k ? (isTrue(l.full_tank) ? ' · ถึงระดับเดิม' : '') : (isTrue(l.full_tank) ? ' · เต็มถัง' : ' · ไม่เต็ม')) + '</span></span>' +
+    '<b class="amt">' + fmt(l.amount) + '</b><button class="x" onclick="delFuel(\'' + l.log_id + '\')">✕</button></li>'; }).join('') + '</ul>' : '<div class="muted">ยังไม่มี</div>') + '</div>';
 
   h += '<div class="card"><details><summary>🚙 ข้อมูลรถ</summary>' +
     '<label class="f">ชื่อรถ</label><input id="vName" value="' + esc(v.name || '') + '" placeholder="รถของฉัน">' +
-    '<div class="row"><div class="grow"><label class="f">ชนิดน้ำมัน</label><select id="vType"><option value="">– เลือก –</option>' +
+    '<div class="row"><div class="grow"><label class="f">ชนิดน้ำมัน / ไฟฟ้า</label><select id="vType" onchange="evFields()"><option value="">– เลือก –</option>' +
       (S.fuel_types || []).map(k => '<option' + (k === (S.fuel_price && S.fuel_price.type || v.fuel_type) ? ' selected' : '') + '>' + esc(k) + '</option>').join('') + '</select></div>' +
-    '<div class="grow"><label class="f">กม./ลิตร (ตามสเปก)</label><input id="vKmpl" type="number" inputmode="decimal" value="' + (num(v.kmpl) || '') + '"></div></div>' +
+    '<div class="grow"><label class="f" id="vKmplL">' + (ev ? 'กม./kWh' : 'กม./ลิตร (ตามสเปก)') + '</label><input id="vKmpl" type="number" inputmode="decimal" value="' + (num(v.kmpl) || '') + '"' + (ev ? ' placeholder="' + evDef().kmpkwh + '"' : '') + '></div></div>' +
+    '<div id="evBox" style="display:' + (ev ? 'block' : 'none') + '"><div class="row"><div class="grow"><label class="f">ความจุแบต (kWh)</label><input id="vBat" type="number" inputmode="decimal" value="' + (num(v.battery_kwh) || '') + '" placeholder="เช่น 80"></div>' +
+      '<div class="grow"><label class="f">ชาร์จบ้าน บ./kWh</label><input id="vHome" type="number" inputmode="decimal" value="' + (num(v.home_price) || '') + '" placeholder="' + evDef().home + '"></div>' +
+      '<div class="grow"><label class="f">สถานีเร็ว บ./kWh</label><input id="vDc" type="number" inputmode="decimal" value="' + (num(v.dc_price) || '') + '" placeholder="' + evDef().dc + '"></div></div>' +
+      '<div class="muted" style="margin-top:4px">กม./kWh ดูจากหน้าจอรถได้ (เช่น 18.8 kWh/100 กม. = 5.3 กม./kWh) · ความจุแบตใช้บอกว่าต้องแวะชาร์จกี่ครั้ง</div></div>' +
     '<button class="btn sec full" style="margin-top:10px" onclick="saveVehicle()">บันทึกข้อมูลรถ</button></details></div>';
   setTimeout(calcFuel, 0);
   return h;
@@ -516,22 +539,29 @@ function calcFuel() {
   const km = g('calcKm') * ((document.querySelector('[data-keep=calcRound]') || {}).checked ? 2 : 1), kmpl = g('calcKmpl'), price = g('calcPrice');
   if (!(km > 0) || !(kmpl > 0)) { out.textContent = ''; return; }
   const lit = km / kmpl;
-  out.innerHTML = '≈ ' + fmt(lit, 1) + ' ลิตร' + (price > 0 ? ' · <span style="color:var(--green)">' + fmt(lit * price, 0) + ' บาท</span>' : '');
+  out.innerHTML = '≈ ' + fmt(lit, 1) + ' ' + qtyUnit() + (price > 0 ? ' · <span style="color:var(--green)">' + fmt(lit * price, 0) + ' บาท</span>' : '');
 }
 function addFuel() {
   const g = k => document.querySelector('[data-keep=' + k + ']');
-  const p = { amount: num(g('fAmt').value), liters: num(g('fLit').value), odometer: num(g('fOdo').value), full: g('fFull').checked };
-  if (!(p.amount > 0)) return g('fAmt').focus();
+  const ev = isEv();
+  const p = { amount: num(g('fAmt').value), liters: num(g('fLit').value), odometer: num(g('fOdo').value), full: g(ev ? 'fFullEv' : 'fFull').checked };
+  if (ev) p.unit = 'kwh';
+  if (!(p.amount > 0) && !(ev && g('fAmt').value !== '')) return g('fAmt').focus();
   if (!(p.liters > 0)) return g('fLit').focus();
   ['fAmt', 'fLit', 'fOdo'].forEach(k => g(k).value = '');
-  api('fuel.add', p).then(() => toast('⛽ บันทึกแล้ว')).catch(() => {});
+  api('fuel.add', p).then(() => toast(ev ? '⚡ บันทึกการชาร์จแล้ว' : '⛽ บันทึกแล้ว')).catch(() => {});
 }
 function delFuel(id) {
-  if (!confirm('ลบการเติมนี้ (และค่าใช้จ่ายที่ผูกไว้)?')) return;
+  if (!confirm('ลบรายการนี้ (และค่าใช้จ่ายที่ผูกไว้)?')) return;
   api('fuel.delete', { log_id: id }).catch(() => {});
 }
+function evFields() {
+  const ev = $('#vType').value === EV_TYPE; $('#evBox').style.display = ev ? 'block' : 'none';
+  $('#vKmplL').textContent = ev ? 'กม./kWh' : 'กม./ลิตร (ตามสเปก)';
+}
 function saveVehicle() {
-  api('vehicle.save', { name: $('#vName').value, fuel_type: $('#vType').value, kmpl: num($('#vKmpl').value) })
+  const g = id => { const el = $(id); return el ? num(el.value) : 0; };
+  api('vehicle.save', { name: $('#vName').value, fuel_type: $('#vType').value, kmpl: num($('#vKmpl').value), battery_kwh: g('#vBat'), home_price: g('#vHome'), dc_price: g('#vDc') })
     .then(() => toast('บันทึกข้อมูลรถแล้ว')).catch(() => {});
 }
 
@@ -634,7 +664,7 @@ function vCamps() {
         (p.price ? '<div class="meta">💰 ' + esc(p.price) + '</div>' : '') +
         (p.facilities ? '<div class="meta">🚿 ' + esc(p.facilities) + '</div>' : '') +
         (p.note ? '<div class="meta muted">📝 ' + esc(p.note) + '</div>' : '') +
-        (cost ? '<div class="meta muted">⛽ ค่าน้ำมันไป-กลับขั้นต่ำ ≈ ' + fmt(cost, 0) + ' บาท (คิดจากระยะเส้นตรง)</div>' : '') +
+        (cost ? '<div class="meta muted">' + (isEv() ? '⚡ ค่าไฟ' : '⛽ ค่าน้ำมัน') + 'ไป-กลับขั้นต่ำ ≈ ' + fmt(cost, 0) + ' บาท (คิดจากระยะเส้นตรง)</div>' : '') +
         '<div class="acts"><button class="btn sm" onclick="navTo(\'' + p.place_id + '\')">🧭 นำทาง</button>' +
         (tel.length >= 9 ? '<a class="btn sec sm" style="text-decoration:none" href="tel:' + esc(tel) + '">📞 โทร</a>' : '') +
         (p.mine ? '<button class="btn danger sm" onclick="delPlace(\'' + p.place_id + '\')">ลบ</button>' : '') + '</div></div>';
