@@ -52,6 +52,9 @@
   .stat div { background: var(--green-l); border-radius: 10px; padding: 10px; }
   .stat b { display: block; font-size: 19px; color: var(--green-d); }
   .stat span { font-size: 12px; color: var(--muted); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { border: 1px solid var(--green-l); background: #fff; color: var(--green-d); border-radius: 16px; padding: 6px 12px; font-size: 14px; }
+  .chip.on { background: var(--green-d); color: #fff; border-color: var(--green-d); }
   .pill { display: inline-block; font-size: 12px; background: var(--green-l); color: var(--green-d); border-radius: 10px; padding: 1px 8px; }
   .amt { font-variant-numeric: tabular-nums; white-space: nowrap; }
   .place .nm { font-weight: 700; font-size: 16px; }
@@ -92,7 +95,9 @@ const CAT = { fuel: '⛽ น้ำมัน', food: '🍳 อาหาร', camp
 let S = null;            // state ล่าสุดจากเซิร์ฟเวอร์
 let tab = 'trip';
 let pos = null;          // ตำแหน่งล่าสุด {lat, lng}
-let nearby = null;       // ผลค้นหาสถานที่ใกล้
+let nearby = null;
+let found = null;         // ผลค้นหาจุดแวะจาก Google Maps
+let stopCat = 'food';       // ผลค้นหาสถานที่ใกล้
 let pending = 0;
 let queue = Promise.resolve();
 const ui = { tripForm: null, packCat: '', showDone: true };
@@ -124,6 +129,7 @@ function api(action, payload) {
   queue = p.catch(() => {});
   return p.then(data => {
     if (data.nearby) nearby = data.nearby;
+    if (data.found) found = data.found;
     if (--pending === 0) { S = data; render(); $('#sync').classList.remove('on'); }
     return data;
   }, err => {
@@ -160,6 +166,7 @@ async function start() {
   }
 }
 
+function setTab(k) { tab = k; renderNav(); render(); window.scrollTo(0, 0); }
 function renderNav() {
   $('#nav').innerHTML = TABS.map(([k, l]) => '<button data-tab="' + k + '" class="' + (k === tab ? 'on' : '') + '">' + l + '</button>').join('');
   $('#nav').onclick = e => { const b = e.target.closest('button'); if (!b) return; tab = b.dataset.tab; renderNav(); render(); window.scrollTo(0, 0); };
@@ -244,6 +251,7 @@ function vTrip() {
   if (t.mine !== false) h += '<button class="btn sec full" style="margin:-4px 0 12px" onclick="closeTrip()">🏁 ปิดทริปนี้ + สรุปทั้งหมด</button>';
   h += groupCard(t);
   h += planCard(t);
+  if (num(t.dest_lat) || num(t.dest_lng) || (S.stops || []).length) h += stopsCard();
   h += '<div class="card"><details' + (ui.planOpen ? ' open' : '') + ' ontoggle="ui.planOpen=this.open"><summary>🧭 วางแผนทริปใหม่ด้วย AI</summary>' +
     '<div class="muted" style="margin:6px 0">บอกที่ที่จะไป (ใส่วันที่และจำนวนคนได้) ระบบจะคำนวณระยะทาง น้ำมัน อากาศ งบ แล้วสร้างเป็นทริปใหม่ให้ · ในแชทพิมพ์ "เริ่ม" ก็ได้</div>' +
     '<input data-keep="planText" placeholder="เช่น เขาใหญ่ 20-22 ธ.ค. 4 คน">' +
@@ -529,7 +537,68 @@ function saveVehicle() {
 
 // ---------- แท็บ: ใกล้ฉัน (เฟส 2) ----------
 function vNear() {
-  let h = '<div class="card"><h3>📍 ที่กางเต็นท์ใกล้ฉัน</h3>' +
+  return vStops() + vCamps();
+}
+function vStops() {
+  const t = S.trip, hasRoute = !t.closed_at && (num(t.dest_lat) || num(t.dest_lng));
+  let h = '<div class="card"><h3>🔎 หาที่แวะ</h3>';
+  if (!S.places_on) return h + '<div class="muted">ยังไม่ได้เปิดใช้การค้นหาจาก Google Maps (ต้องตั้ง PLACES_API_KEY)</div></div>';
+  h += '<div class="chips">' + (S.stop_cats || []).map(c => '<button class="chip' + (c.k === stopCat ? ' on' : '') + '" onclick="stopCat=\'' + c.k + '\';render()">' + esc(c.label) + '</button>').join('') + '</div>';
+  h += '<div class="row" style="margin-top:8px">' +
+    (hasRoute ? '<button class="btn grow" id="stRoute" onclick="findStops(\'route\')">🛣️ ทางผ่านไป ' + esc(t.destination || 'ปลายทาง') + '</button>' : '') +
+    '<button class="btn ' + (hasRoute ? 'sec ' : '') + 'grow" id="stNear" onclick="findStops(\'near\')">📍 รอบตัวฉัน</button></div>';
+  h += '<div class="muted" style="margin-top:6px">คัดเฉพาะที่รีวิวดีจาก Google Maps · กด 📌 เพื่อเพิ่มเป็นจุดแวะของทริป</div></div>';
+  if (found) {
+    const c = (S.stop_cats || []).find(x => x.k === found.cat) || { label: '', name: '' };
+    h += '<div class="card"><h3>' + esc(c.label.split(' ')[0] + ' ' + c.name) + (found.mode === 'route' ? 'ทางผ่าน' : 'รอบตัว') + ' (' + found.places.length + ')</h3>';
+    if (!found.places.length) h += '<div class="muted">ไม่เจอที่ผ่านเกณฑ์รีวิว</div>';
+    const have = (S.stops || []).map(x => x.place_id);
+    found.places.forEach((p, i) => {
+      const km = p.km >= 10 ? fmt(p.km, 0) : num(p.km).toFixed(1);
+      h += '<div class="place" style="border-top:1px solid #eee;padding:8px 0"><div class="row"><span class="nm grow">' + esc(p.name) + '</span><span class="km">' + km + ' กม.</span></div>' +
+        '<div class="meta">' + (p.rating ? '⭐ ' + num(p.rating).toFixed(1) + ' (' + fmt(p.count, 0) + ' รีวิว)' : '') + (p.open === true ? ' · <span style="color:#2e7d32">เปิดอยู่</span>' : p.open === false ? ' · <span style="color:#c62828">ปิดอยู่</span>' : '') +
+        (found.mode === 'route' ? ' · ทางผ่าน ~' + km + ' กม. จากจุดออก' : '') + '</div>' +
+        '<div class="meta muted">' + esc(p.address) + '</div>' +
+        '<div class="acts"><button class="btn sm" onclick="stopNav(' + i + ')">🧭 นำทาง</button>' +
+        (have.indexOf(p.id) >= 0 ? '<span class="pill">📌 อยู่ในทริปแล้ว</span>' : '<button class="btn sec sm" onclick="addStop(' + i + ')">📌 แวะที่นี่</button>') +
+        (p.url ? '<button class="btn ghost sm" onclick="liff.openWindow({url:\'' + esc(p.url) + '\',external:true})">รีวิว</button>' : '') + '</div></div>';
+    });
+    h += '</div>';
+  }
+  return h;
+}
+function findStops(mode) {
+  const b = $(mode === 'route' ? '#stRoute' : '#stNear');
+  const go = extra => { if (b) { b.disabled = true; b.textContent = 'กำลังค้นหา…'; }
+    api('stops.find', Object.assign({ cat: stopCat, mode }, extra || {})).then(() => render()).catch(() => render()); };
+  if (mode === 'route') return go();
+  if (!navigator.geolocation) return toast('อุปกรณ์นี้หาตำแหน่งไม่ได้');
+  if (b) { b.disabled = true; b.textContent = 'กำลังหาตำแหน่ง…'; }
+  navigator.geolocation.getCurrentPosition(g => { pos = { lat: g.coords.latitude, lng: g.coords.longitude }; go(pos); },
+    err => { toast(err.code === 1 ? 'ไม่ได้รับอนุญาตให้ใช้ตำแหน่ง' : 'หาตำแหน่งไม่สำเร็จ'); render(); }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
+}
+function gmapsDir(name, placeId, lat, lng) {
+  return 'https://www.google.com/maps/dir/?api=1&destination=' + (placeId ? encodeURIComponent(name) + '&destination_place_id=' + encodeURIComponent(placeId) : lat + ',' + lng) + '&travelmode=driving';
+}
+function stopNav(i) { const p = found.places[i]; liff.openWindow({ url: gmapsDir(p.name, p.id, p.lat, p.lng), external: true }); }
+function addStop(i) {
+  const p = found.places[i];
+  api('stop.add', { place_id: p.id, name: p.name, lat: p.lat, lng: p.lng, rating: p.rating, count: p.count, cat: found.cat, along_km: found.mode === 'route' ? p.km : null })
+    .then(() => toast('📌 เพิ่มจุดแวะแล้ว')).catch(() => {});
+}
+function delStop(id) { api('stop.delete', { stop_id: id }).catch(() => {}); }
+function stopsCard() {
+  const st = S.stops || [];
+  let h = '<div class="card"><h3>📌 จุดแวะ (' + st.length + ')<button class="btn sm" onclick="setTab(\'near\')">+ หาที่แวะ</button></h3>';
+  if (!st.length) return h + '<div class="muted">ยังไม่มี · กด "+ หาที่แวะ" เพื่อหาร้านดัง คาเฟ่ ที่เที่ยวทางผ่าน</div></div>';
+  h += '<ul class="list">' + st.map(s => '<li><span class="txt">' + esc(s.name) + '<br><span class="muted">' + (num(s.rating) ? '⭐ ' + num(s.rating).toFixed(1) : '') +
+    (s.along_km !== '' && s.along_km !== null && s.along_km !== undefined ? ' · ~' + fmt(s.along_km, 0) + ' กม. จากจุดออก' : '') + '</span></span>' +
+    '<button class="btn sm" onclick="liff.openWindow({url:gmapsDir(\'' + esc(String(s.name).replace(/'/g, '')) + '\',\'' + esc(s.place_id) + '\',' + num(s.lat) + ',' + num(s.lng) + '),external:true})">🧭</button>' +
+    '<button class="x" onclick="delStop(\'' + s.stop_id + '\')">✕</button></li>').join('') + '</ul></div>';
+  return h;
+}
+function vCamps() {
+  let h = '<div class="card"><h3>🏕️ ลานกางเต็นท์ที่บันทึกไว้</h3>' +
     '<button class="btn full" id="locBtn" onclick="locate()">' + (pos ? '🔄 ค้นหาใหม่จากตำแหน่งปัจจุบัน' : '📍 ใช้ตำแหน่งปัจจุบัน') + '</button>' +
     (pos ? '<div class="muted" style="margin-top:6px">ตำแหน่ง ' + pos.lat.toFixed(5) + ', ' + pos.lng.toFixed(5) + ' · ระยะที่แสดงเป็นเส้นตรง ระยะขับจริงจะไกลกว่า</div>' : '') +
     '<div class="muted" style="margin-top:6px">หรือในแชท กด + แล้วแชร์ตำแหน่ง จะได้การ์ดพร้อมปุ่มนำทาง</div></div>';
