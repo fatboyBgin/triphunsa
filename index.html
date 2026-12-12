@@ -547,11 +547,15 @@ function vStops() {
   h += '<div class="row" style="margin-top:8px">' +
     (hasRoute ? '<button class="btn grow" id="stRoute" onclick="findStops(\'route\')">🛣️ ทางผ่านไป ' + esc(t.destination || 'ปลายทาง') + '</button>' : '') +
     '<button class="btn ' + (hasRoute ? 'sec ' : '') + 'grow" id="stNear" onclick="findStops(\'near\')">📍 รอบตัวฉัน</button></div>';
-  h += '<div class="muted" style="margin-top:6px">คัดเฉพาะที่รีวิวดีจาก Google Maps · กด 📌 เพื่อเพิ่มเป็นจุดแวะของทริป</div></div>';
+  h += '<div class="muted" style="margin-top:6px">คัดเฉพาะที่รีวิวดีจาก Google Maps · กด 📌 เพื่อเพิ่มเป็นจุดแวะของทริป' +
+    (S.places_ok === false ? '<br>🔒 คุณยังไม่ได้รับสิทธิ์ค้นหา (กดค้นหาเพื่อส่งคำขอให้ผู้ดูแล)' : '') + '</div></div>';
   if (found) {
     const c = (S.stop_cats || []).find(x => x.k === found.cat) || { label: '', name: '' };
     h += '<div class="card"><h3>' + esc(c.label.split(' ')[0] + ' ' + c.name) + (found.mode === 'route' ? 'ทางผ่าน' : 'รอบตัว') + ' (' + found.places.length + ')</h3>';
-    if (!found.places.length) h += '<div class="muted">ไม่เจอที่ผ่านเกณฑ์รีวิว</div>';
+    if (found.note) h += '<div style="background:#fff3e0;padding:8px;border-radius:8px">' + esc(found.note) + '</div>';
+    if (found.fallback && found.fallback.length) h += '<div class="muted" style="margin:8px 0 4px">ค้นใน Google Maps ได้ฟรี (ดูรีวิวในแอป Maps):</div><div class="chips">' +
+      found.fallback.map((l, i) => '<button class="chip" onclick="liff.openWindow({url:found.fallback[' + i + '].url,external:true})">' + esc(l.label) + '</button>').join('') + '</div>';
+    if (!found.places.length && !found.note) h += '<div class="muted">ไม่เจอที่ผ่านเกณฑ์รีวิว</div>';
     const have = (S.stops || []).map(x => x.place_id);
     found.places.forEach((p, i) => {
       const km = p.km >= 10 ? fmt(p.km, 0) : num(p.km).toFixed(1);
