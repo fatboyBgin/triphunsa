@@ -145,6 +145,14 @@ async function start() {
     if (TABS.some(t => t[0] === q.get('tab'))) tab = q.get('tab');
     renderNav();
     S = await post('state');
+    const jc = q.get('join');
+    if (jc) {   // เปิดจากลิงก์ชวนเข้าทริปกลุ่ม
+      tab = 'trip'; renderNav();
+      let name = ''; try { name = (await liff.getProfile()).displayName; } catch (e) { /* ไม่สำคัญ */ }
+      try { S = await post('trip.join', { code: jc, display_name: name }); ui.joined = true; }
+      catch (e) { toast(e.message || 'เข้าร่วมไม่สำเร็จ'); }
+      history.replaceState(null, '', location.pathname + '?tab=trip');
+    }
     render();
   } catch (e) {
     $('#main').innerHTML = '<div class="card center">โหลดไม่สำเร็จ<br><span class="muted">' + esc(e.message || e) +
@@ -224,7 +232,7 @@ function vTrip() {
   const t = S.trip, b = num(t.budget), sp = spent(), f = ui.tripForm;
   let h = ui.closedSummary ? '<div class="card" style="border:2px solid var(--green)"><h3>🏁 สรุปทริปที่ปิด<button class="btn ghost sm" onclick="ui.closedSummary=null;render()">ปิด</button></h3>' +
     '<div style="white-space:pre-wrap;font-size:14px">' + esc(ui.closedSummary.text) + '</div></div>' : '';
-  h += '<div class="card"><h3>' + esc(t.name) + '<button class="btn sec sm" onclick="openTripForm(\'edit\')">แก้ไข</button></h3>';
+  h += '<div class="card"><h3>' + (S.group ? '👥 ' : '') + esc(t.name) + (t.mine === false ? '' : '<button class="btn sec sm" onclick="openTripForm(\'edit\')">แก้ไข</button>') + '</h3>';
   h += '<div class="muted">' + (t.start_date ? '📅 ' + esc(t.start_date) + (t.end_date ? ' → ' + esc(t.end_date) : '') : 'ยังไม่ได้ตั้งวันที่') + '</div>';
   if (b) {
     const over = sp > b;
@@ -233,7 +241,8 @@ function vTrip() {
       '<b style="color:' + (over ? 'var(--red)' : 'var(--green)') + '">' + (over ? 'เกิน ' + fmt(sp - b) : 'เหลือ ' + fmt(b - sp)) + '</b></div>';
   } else h += '<div class="muted" style="margin-top:6px">ใช้ไป ' + fmt(sp) + ' บาท · ยังไม่ได้ตั้งงบ</div>';
   h += '</div>';
-  h += '<button class="btn sec full" style="margin:-4px 0 12px" onclick="closeTrip()">🏁 ปิดทริปนี้ + สรุปทั้งหมด</button>';
+  if (t.mine !== false) h += '<button class="btn sec full" style="margin:-4px 0 12px" onclick="closeTrip()">🏁 ปิดทริปนี้ + สรุปทั้งหมด</button>';
+  h += groupCard(t);
   h += planCard(t);
   h += '<div class="card"><details' + (ui.planOpen ? ' open' : '') + ' ontoggle="ui.planOpen=this.open"><summary>🧭 วางแผนทริปใหม่ด้วย AI</summary>' +
     '<div class="muted" style="margin:6px 0">บอกที่ที่จะไป (ใส่วันที่และจำนวนคนได้) ระบบจะคำนวณระยะทาง น้ำมัน อากาศ งบ แล้วสร้างเป็นทริปใหม่ให้ · ในแชทพิมพ์ "เริ่ม" ก็ได้</div>' +
@@ -264,7 +273,7 @@ function vTrip() {
         (closed ? '<span class="pill" style="background:#eee;color:#666">🏁 ปิดแล้ว</span> ' : '') + esc(x.name) +
         '<br><span class="muted">' + esc(String(x.start_date || '').slice(0, 10)) + (sum ? ' · ใช้ไป ' + fmt(sum.total, 0) + ' บาท' : '') + '</span></span>' +
         (on ? '' : '<button class="btn sec sm" onclick="activateTrip(\'' + x.trip_id + '\')">' + (closed ? 'เปิดใหม่' : 'เลือก') + '</button>') +
-        '<button class="x" onclick="deleteTrip(\'' + x.trip_id + '\')">🗑️</button>' +
+        (x.mine === false ? '<span class="pill">👥 กลุ่มเพื่อน</span>' : '<button class="x" onclick="deleteTrip(\'' + x.trip_id + '\')">🗑️</button>') +
         (sum ? '<details style="width:100%;margin-top:4px"><summary class="muted">ดูสรุปทริป</summary><div style="white-space:pre-wrap;font-size:13px;margin-top:6px">' + esc(sum.text) + '</div></details>' : '') + '</li>';
     }).join('') + '</ul></div>';
   return h;
@@ -293,6 +302,57 @@ function planCard(t) {
   return h;
 }
 function openUrl(url) { if (liff.isInClient()) liff.openWindow({ url, external: true }); else window.open(url, '_blank'); }
+// ---------- ทริปกลุ่ม ----------
+function groupCard(t) {
+  const g = S.group;
+  const hasDest = num(t.dest_lat) || num(t.dest_lng);
+  if (!g) {
+    if (t.mine === false || !hasDest) return '';
+    return '<div class="card"><h3>👥 ไปกันหลายคัน?</h3><div class="muted">ชวนเพื่อนเข้าทริปนี้ แต่ละคันส่งจุดออกเดินทางเอง ระบบจะบอกระยะทาง ค่าน้ำมัน และเวลาออกของแต่ละคันให้ถึงปลายทางพร้อมกัน</div>' +
+      '<button class="btn full" style="margin-top:8px" onclick="inviteFriends()">👥 ชวนเพื่อน</button></div>';
+  }
+  const me = g.members.find(m => m.me);
+  let h = '<div class="card"><h3>👥 ทริปกลุ่ม (' + g.members.length + ' คัน)' + (g.owner ? '<button class="btn sm" onclick="inviteFriends()">+ ชวน</button>' : '') + '</h3>';
+  if (ui.joined) h += '<div style="background:#e8f5e9;padding:8px;border-radius:8px;margin-bottom:8px">✅ เข้าร่วมทริปแล้ว! กดปุ่มด้านล่างเพื่อคำนวณเส้นทางของรถคุณ</div>';
+  h += '<div class="row"><span class="grow">⏰ นัดถึงปลายทาง <b>' + esc(g.meet_time) + ' น.</b></span>' +
+    (g.owner ? '<input type="time" id="meetIn" value="' + esc(g.meet_time) + '" style="width:110px"><button class="btn sec sm" onclick="saveMeet()">ตั้ง</button>' : '') + '</div>';
+  h += '<ul class="list" style="margin-top:8px">' + g.members.map(m => '<li><span class="txt">🚗 <b>' + esc(m.name) + '</b>' + (m.owner ? ' 👑' : '') + (m.me ? ' <span class="pill">คุณ</span>' : '') +
+    '<br><span class="muted">' + (m.km ? fmt(m.km, 0) + ' กม. · ขับ ' + durTxt(m.min) + ' · ' + fmt(m.liters) + ' ล.' + (m.fuel_type ? ' ' + esc(m.fuel_type) : '') : '⏳ ยังไม่ส่งจุดออกเดินทาง') + '</span></span>' +
+    (m.km ? '<span style="text-align:right"><b>ออก ' + esc(m.depart) + '</b><br><span class="muted">' + (m.cost ? fmt(m.cost, 0) + ' บ.' : '') + '</span></span>' : '') + '</li>').join('') + '</ul>';
+  h += '<button class="btn ' + (me && me.km ? 'sec ' : '') + 'full" id="mOriginBtn" style="margin-top:8px" onclick="memberOrigin()">📍 ' + (me && me.km ? 'คำนวณเส้นทางของฉันใหม่' : 'คำนวณเส้นทางของรถฉัน') + '</button>';
+  const s = g.settle;
+  if (s && s.total) {
+    h += '<div style="margin-top:10px"><b>💸 ค่ากลาง (ไม่รวมน้ำมัน)</b> ' + fmt(s.total, 0) + ' บ. → คนละ ' + fmt(s.share, 0) + ' บ.' +
+      '<div class="muted">' + s.paid.map(p => esc(p.name) + ' จ่าย ' + fmt(p.amount, 0)).join(' · ') + '</div>' +
+      (s.transfers.length ? s.transfers.map(x => '<div>🔁 ' + esc(x.from) + ' → ' + esc(x.to) + ' <b>' + fmt(x.amount, 0) + ' บ.</b></div>').join('') : '<div class="muted">✅ จ่ายเท่ากันแล้ว</div>') + '</div>';
+  }
+  h += '<div class="muted" style="margin-top:8px">น้ำมันแต่ละคันจ่ายเอง · ค่าลาน/อาหาร/ของกลางที่ทุกคนบันทึก หารเท่ากัน</div>';
+  if (!g.owner) h += '<button class="btn ghost sm" style="margin-top:6px" onclick="leaveTrip()">ออกจากทริปนี้</button>';
+  return h + '</div>';
+}
+function durTxt(min) { min = Math.round(num(min)); const h = Math.floor(min / 60), m = min % 60; return (h ? h + ' ชม. ' : '') + (m || !h ? m + ' นาที' : ''); }
+function inviteFriends() {
+  api('trip.invite', {}).then(d => {
+    const txt = d.invite.text;
+    if (liff.isApiAvailable && liff.isApiAvailable('shareTargetPicker')) {
+      liff.shareTargetPicker([{ type: 'text', text: txt }]).then(r => { if (r) toast('ส่งคำชวนแล้ว'); }).catch(() => openShare(txt));
+    } else openShare(txt);
+  }).catch(() => {});
+}
+function openShare(txt) { liff.openWindow({ url: 'https://line.me/R/share?text=' + encodeURIComponent(txt), external: false }); }
+function memberOrigin() {
+  if (!navigator.geolocation) return toast('อุปกรณ์นี้หาตำแหน่งไม่ได้');
+  const b = $('#mOriginBtn'); b.disabled = true; b.textContent = 'กำลังหาตำแหน่ง…';
+  navigator.geolocation.getCurrentPosition(g => {
+    b.textContent = 'กำลังคำนวณ…';
+    api('member.origin', { lat: g.coords.latitude, lng: g.coords.longitude }).then(() => { ui.joined = false; render(); toast('บันทึกเส้นทางแล้ว'); })
+      .catch(() => render());
+  }, err => { toast(err.code === 1 ? 'ไม่ได้รับอนุญาตให้ใช้ตำแหน่ง' : 'หาตำแหน่งไม่สำเร็จ'); render(); },
+  { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
+}
+function saveMeet() { const v = $('#meetIn').value; if (v) api('trip.meet', { meet_time: v }).then(() => { render(); toast('ตั้งเวลานัดแล้ว'); }).catch(() => {}); }
+function leaveTrip() { if (confirm('ออกจากทริปกลุ่มนี้?')) api('trip.leave', {}).then(() => { render(); toast('ออกจากทริปแล้ว'); }).catch(() => {}); }
+
 function makePlan() {
   const el = document.querySelector('[data-keep=planText]'); const text = el.value.trim();
   if (!text) return el.focus();
