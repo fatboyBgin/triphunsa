@@ -238,6 +238,7 @@ function vTrip() {
   h += '<div class="card"><details' + (ui.planOpen ? ' open' : '') + ' ontoggle="ui.planOpen=this.open"><summary>🧭 วางแผนทริปใหม่ด้วย AI</summary>' +
     '<div class="muted" style="margin:6px 0">บอกที่ที่จะไป (ใส่วันที่และจำนวนคนได้) ระบบจะคำนวณระยะทาง น้ำมัน อากาศ งบ แล้วสร้างเป็นทริปใหม่ให้ · ในแชทพิมพ์ "เริ่ม" ก็ได้</div>' +
     '<input data-keep="planText" placeholder="เช่น เขาใหญ่ 20-22 ธ.ค. 4 คน">' +
+    '<div class="muted" style="margin-top:4px">ลานเล็กที่ Google ไม่รู้จัก: วางลิงก์ Google Maps ของลาน (แชร์ → คัดลอกลิงก์) ตามด้วยวันที่/จำนวนคน</div>' +
     '<button class="btn full" id="planBtn" style="margin-top:8px" onclick="makePlan()">📍 วางแผนจากตำแหน่งปัจจุบัน</button></details></div>';
 
   if (f) {
@@ -401,12 +402,13 @@ function delExpense(id) {
 
 // ---------- แท็บ: น้ำมัน ----------
 function kmplNow() { return (S.fuel_stats && S.fuel_stats.kmpl) || num(S.vehicle && S.vehicle.kmpl) || 0; }
-function priceNow() { return (S.fuel_stats && S.fuel_stats.last_price) || 0; }
+function priceNow() { return (S.fuel_price && S.fuel_price.price) || (S.fuel_stats && S.fuel_stats.last_price) || 0; }
 function vFuel() {
   const st = S.fuel_stats || {}, v = S.vehicle || {};
   let h = '<div class="card"><h3>⛽ อัตราสิ้นเปลือง</h3><div class="stat">' +
     '<div><b>' + (st.kmpl ? st.kmpl.toFixed(1) : '–') + '</b><span>กม./ลิตร จริง' + (st.segments ? ' (' + st.segments + ' ช่วง)' : '') + '</span></div>' +
-    '<div><b>' + (st.last_price ? fmt(st.last_price) : '–') + '</b><span>บาท/ลิตร ล่าสุด</span></div>' +
+    (S.fuel_price ? '<div><b>' + fmt(S.fuel_price.price) + '</b><span>บ./ล. วันนี้ · ' + esc(S.fuel_price.type) + '</span></div>' : '') +
+    '<div><b>' + (st.last_price ? fmt(st.last_price) : '–') + '</b><span>บาท/ลิตร เติมล่าสุด</span></div>' +
     (v.kmpl ? '<div><b>' + fmt(v.kmpl, 1) + '</b><span>กม./ลิตร ที่ตั้งไว้</span></div>' : '') + '</div>' +
     (st.kmpl ? '' : '<div class="muted" style="margin-top:8px">ค่าจริงจะคำนวณได้เมื่อเติมเต็มถังพร้อมเลขไมล์อย่างน้อย 2 ครั้ง</div>') + '</div>';
 
@@ -433,7 +435,8 @@ function vFuel() {
 
   h += '<div class="card"><details><summary>🚙 ข้อมูลรถ</summary>' +
     '<label class="f">ชื่อรถ</label><input id="vName" value="' + esc(v.name || '') + '" placeholder="รถของฉัน">' +
-    '<div class="row"><div class="grow"><label class="f">ชนิดน้ำมัน</label><input id="vType" value="' + esc(v.fuel_type || '') + '" placeholder="เช่น ดีเซล B7"></div>' +
+    '<div class="row"><div class="grow"><label class="f">ชนิดน้ำมัน</label><select id="vType"><option value="">– เลือก –</option>' +
+      (S.fuel_types || []).map(k => '<option' + (k === (S.fuel_price && S.fuel_price.type || v.fuel_type) ? ' selected' : '') + '>' + esc(k) + '</option>').join('') + '</select></div>' +
     '<div class="grow"><label class="f">กม./ลิตร (ตามสเปก)</label><input id="vKmpl" type="number" inputmode="decimal" value="' + (num(v.kmpl) || '') + '"></div></div>' +
     '<button class="btn sec full" style="margin-top:10px" onclick="saveVehicle()">บันทึกข้อมูลรถ</button></details></div>';
   setTimeout(calcFuel, 0);
